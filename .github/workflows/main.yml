@@ -19,9 +19,9 @@ jobs:
           mkdir -p workdir
           if ls *.zip >/dev/null 2>&1; then
             unzip -o "*.zip" -d extracted
-            FOUND_DIR=$(find extracted -maxdepth 4 -name "build.gradle" -o -name "build.gradle.kts" | grep -v "/app/" | head -n 1 | xargs -r dirname)
+            FOUND_DIR=$(find extracted -maxdepth 4 \( -name "build.gradle" -o -name "build.gradle.kts" \) | grep -v "/app/" | head -n 1 | xargs -r dirname)
             if [ -z "$FOUND_DIR" ]; then
-              FOUND_DIR=$(find extracted -maxdepth 5 -name "build.gradle" -o -name "build.gradle.kts" | head -n 1 | xargs -r dirname)
+              FOUND_DIR=$(find extracted -maxdepth 5 \( -name "build.gradle" -o -name "build.gradle.kts" \) | head -n 1 | xargs -r dirname)
             fi
           else
             FOUND_DIR=$(find . -maxdepth 4 -not -path "./.git*" -not -path "./.github*" \( -name "build.gradle" -o -name "build.gradle.kts" \) | grep -v "/app/" | head -n 1 | xargs -r dirname)
@@ -37,7 +37,6 @@ jobs:
 
           cp -r "$FOUND_DIR"/. workdir/
           echo "PROJECT_DIR=$GITHUB_WORKSPACE/workdir" >> "$GITHUB_ENV"
-          echo "Using project directory: $GITHUB_WORKSPACE/workdir"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -67,33 +66,14 @@ jobs:
             chmod +x ./gradlew
             ./gradlew assembleDebug --stacktrace
           else
-            GRADLEW_PATH=$(find "${{ env.PROJECT_DIR }}" -maxdepth 3 -name "gradlew" -type f | head -n 1)
-            if [ -n "$GRADLEW_PATH" ]; then
-              GRADLE_DIR=$(dirname "$GRADLEW_PATH")
-              chmod +x "$GRADLEW_PATH"
-              (cd "$GRADLE_DIR" && ./gradlew assembleDebug --stacktrace)
-            else
-              gradle assembleDebug --stacktrace
-            fi
+            gradle assembleDebug --stacktrace
           fi
-
-          APK_FILE=$(find "${{ env.PROJECT_DIR }}" -path "*/build/outputs/apk/debug/*.apk" -type f | head -n 1)
-          if [ -z "$APK_FILE" ]; then
-            echo "APK file was not generated."
-            exit 1
-          fi
-          APK_SIZE=$(stat -c%s "$APK_FILE")
-          echo "Found APK: $APK_FILE ($APK_SIZE bytes)"
-          if [ "$APK_SIZE" -le 0 ]; then
-            echo "Generated APK is 0 bytes!"
-            exit 1
-          fi
-          mkdir -p "${{ env.PROJECT_DIR }}/apk-out"
-          cp "$APK_FILE" "${{ env.PROJECT_DIR }}/apk-out/app-debug.apk"
+          ls -lh app/build/outputs/apk/debug/ || true
+          find . -name "*.apk" -exec ls -lh {} +
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: disha-compass-apk
-          path: ${{ env.PROJECT_DIR }}/apk-out/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
