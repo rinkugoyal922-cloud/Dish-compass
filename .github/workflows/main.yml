@@ -1,27 +1,87 @@
 name: Build Android APK
-on: [push, workflow_dispatch]
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - name: Unzip and find project
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare project directory
         run: |
-          unzip -o "*.zip" -d extracted
-          DIR=$(find extracted -name "build.gradle*" -exec dirname {} \; | head -n 1)
-          echo "PROJECT_DIR=$DIR" >> $GITHUB_ENV
-      - uses: actions/setup-java@v4
+          rm -rf extracted workdir
+          mkdir -p workdir
+          if ls *.zip >/dev/null 2>&1; then
+            unzip -o "*.zip" -d extracted
+            FOUND_DIR=$(find extracted -maxdepth 4 -name "build.gradle" -o -name "build.gradle.kts" | grep -v "/app/" | head -n 1 | xargs -r dirname)
+            if [ -z "$FOUND_DIR" ]; then
+              FOUND_DIR=$(find extracted -maxdepth 5 -name "build.gradle" -o -name "build.gradle.kts" | head -n 1 | xargs -r dirname)
+            fi
+          else
+            FOUND_DIR=$(find . -maxdepth 4 -not -path "./.git*" -not -path "./.github*" \( -name "build.gradle" -o -name "build.gradle.kts" \) | grep -v "/app/" | head -n 1 | xargs -r dirname)
+            if [ -z "$FOUND_DIR" ]; then
+              FOUND_DIR=$(find . -maxdepth 5 -not -path "./.git*" -not -path "./.github*" \( -name "build.gradle" -o -name "build.gradle.kts" \) | head -n 1 | xargs -r dirname)
+            fi
+          fi
+
+          if [ -z "$FOUND_DIR" ]; then
+            echo "Project root with build.gradle or build.gradle.kts not found."
+            exit 1
+          fi
+
+          cp -r "$FOUND_DIR"/. workdir/
+          echo "PROJECT_DIR=$GITHUB_WORKSPACE/workdir" >> "$GITHUB_ENV"
+          echo "Using project directory: $GITHUB_WORKSPACE/workdir"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
           java-version: 17
           distribution: temurin
-      - name: Create debug.keystore
-        run: keytool -genkey -v -keystore "${{ env.PROJECT_DIR }}/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Create debug keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore "${{ env.PROJECT_DIR }}/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+
       - name: Build Debug APK
         working-directory: ${{ env.PROJECT_DIR }}
-        run: gradle assembleDebug
-      - uses: actions/upload-artifact@v4
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
+          APK_FILE=$(find "${{ env.PROJECT_DIR }}" -path "*/build/outputs/apk/debug/*.apk" -type f | head -n 1)
+          if [ -z "$APK_FILE" ]; then
+            echo "APK file was not generated."
+            exit 1
+          fi
+          APK_SIZE=$(stat -c%s "$APK_FILE")
+          echo "Found APK: $APK_FILE ($APK_SIZE bytes)"
+          if [ "$APK_SIZE" -le 0 ]; then
+            echo "Generated APK is 0 bytes!"
+            exit 1
+          fi
+          mkdir -p "${{ env.PROJECT_DIR }}/apk-out"
+          cp "$APK_FILE" "${{ env.PROJECT_DIR }}/apk-out/app-debug.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
         with:
           name: disha-compass-apk
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/apk-out/app-debug.apk
+          if-no-files-found: error
