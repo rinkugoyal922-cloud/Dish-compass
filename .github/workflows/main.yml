@@ -63,8 +63,20 @@ jobs:
       - name: Build Debug APK
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug --stacktrace
+          else
+            GRADLEW_PATH=$(find "${{ env.PROJECT_DIR }}" -maxdepth 3 -name "gradlew" -type f | head -n 1)
+            if [ -n "$GRADLEW_PATH" ]; then
+              GRADLE_DIR=$(dirname "$GRADLEW_PATH")
+              chmod +x "$GRADLEW_PATH"
+              (cd "$GRADLE_DIR" && ./gradlew assembleDebug --stacktrace)
+            else
+              gradle assembleDebug --stacktrace
+            fi
+          fi
+
           APK_FILE=$(find "${{ env.PROJECT_DIR }}" -path "*/build/outputs/apk/debug/*.apk" -type f | head -n 1)
           if [ -z "$APK_FILE" ]; then
             echo "APK file was not generated."
