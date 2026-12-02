@@ -68,16 +68,11 @@ jobs:
           else
             gradle assembleDebug --stacktrace
           fi
-          APK_PATH=$(find . -path "*/build/outputs/apk/debug/*.apk" -type f | head -n 1)
-          echo "APK_PATH=$APK_PATH"
-          ls -lh "$APK_PATH"
-          mkdir -p /tmp/apk-bundle
-          zip -j /tmp/apk-bundle/disha-compass-release-apk.zip "$APK_PATH"
-          ls -lh /tmp/apk-bundle/disha-compass-release-apk.zip
+          find . -path "*/build/outputs/apk/debug/*.apk" -type f -exec ls -lh {} +
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: disha-compass-apk
-          path: /tmp/apk-bundle/disha-compass-release-apk.zip
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
