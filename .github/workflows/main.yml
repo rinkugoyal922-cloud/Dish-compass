@@ -55,9 +55,10 @@ jobs:
             -keysize 2048 \
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
-                      - name: Print Debug Keystore Fingerprints
+                         - name: Print Debug Keystore Fingerprints
         run: |
           keytool -list -v -keystore "${{ env.PROJECT_DIR }}/debug.keystore" -storepass android -alias androiddebugkey -keypass android | grep -iE "SHA1:|SHA256:" || true
+   
 
 
 
