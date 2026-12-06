@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android APK and AAB
 
 on:
   push:
@@ -17,24 +17,12 @@ jobs:
         run: |
           rm -rf extracted workdir
           mkdir -p workdir
-          if ls *.zip >/dev/null 2>&1; then
-            unzip -o "*.zip" -d extracted
-            FOUND_DIR=$(find extracted -maxdepth 4 \( -name "build.gradle" -o -name "build.gradle.kts" \) | grep -v "/app/" | head -n 1 | xargs -r dirname)
-            if [ -z "$FOUND_DIR" ]; then
-              FOUND_DIR=$(find extracted -maxdepth 5 \( -name "build.gradle" -o -name "build.gradle.kts" \) | head -n 1 | xargs -r dirname)
-            fi
-          else
-            FOUND_DIR=$(find . -maxdepth 4 -not -path "./.git*" -not -path "./.github*" \( -name "build.gradle" -o -name "build.gradle.kts" \) | grep -v "/app/" | head -n 1 | xargs -r dirname)
-            if [ -z "$FOUND_DIR" ]; then
-              FOUND_DIR=$(find . -maxdepth 5 -not -path "./.git*" -not -path "./.github*" \( -name "build.gradle" -o -name "build.gradle.kts" \) | head -n 1 | xargs -r dirname)
-            fi
-          fi
-
+          unzip -o "latest-disha-compass.zip" -d extracted
+          FOUND_DIR=$(find extracted -maxdepth 4 -name "settings.gradle.kts" | head -n 1 | xargs -r dirname)
           if [ -z "$FOUND_DIR" ]; then
-            echo "Project root with build.gradle or build.gradle.kts not found."
+            echo "Project root not found in zip."
             exit 1
           fi
-
           cp -r "$FOUND_DIR"/. workdir/
           echo "PROJECT_DIR=$GITHUB_WORKSPACE/workdir" >> "$GITHUB_ENV"
 
@@ -44,42 +32,33 @@ jobs:
           java-version: 17
           distribution: temurin
 
-      - name: Create debug keystore
+      - name: Show permanent signing key fingerprint
         run: |
-          keytool -genkeypair -v \
-            -keystore "${{ env.PROJECT_DIR }}/debug.keystore" \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
-                                keytool -list -v -keystore "${{ env.PROJECT_DIR }}/debug.keystore" -storepass android -alias androiddebugkey -keypass android | grep -iE "SHA1:|SHA256:" || true
-
-
-
-   
-
-
+          keytool -list -v -keystore "${{ env.PROJECT_DIR }}/my-upload-key.jks" -storepass "${{ secrets.STORE_PASSWORD }}" | grep -iE "SHA1:|SHA256:" || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Debug APK
+      - name: Build signed release APK and AAB
         working-directory: ${{ env.PROJECT_DIR }}
+        env:
+          KEYSTORE_PATH: ${{ env.PROJECT_DIR }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug --stacktrace
-          else
-            gradle assembleDebug --stacktrace
-          fi
-          find . -path "*/build/outputs/apk/debug/*.apk" -type f -exec ls -lh {} +
+          chmod +x ./gradlew
+          ./gradlew assembleRelease bundleRelease --stacktrace
 
-      - name: Upload APK artifact
+      - name: Upload APK (install on phone)
         uses: actions/upload-artifact@v4
         with:
-          name: disha-compass-apk
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          name: disha-compass-release-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Upload AAB (for Play Store)
+        uses: actions/upload-artifact@v4
+        with:
+          name: disha-compass-playstore-aab
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
